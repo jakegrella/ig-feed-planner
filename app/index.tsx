@@ -70,6 +70,7 @@ const deleteDirectoryItem = async (filename: string) => {
 };
 
 const storeImage = async (cacheUri: string, desiredUri: string) => {
+  if (!FileSystem.documentDirectory) return;
   try {
     // make directory if doesn't exist
     await FileSystem.makeDirectoryAsync(
@@ -95,15 +96,20 @@ const handleMigration = async (data: any[]) => {
     }
 
     // migrate file from cached to app dir
-    if (i.uri.includes("Library/Caches")) {
+    if (
+      FileSystem.documentDirectory &&
+      typeof i.uri === "string" &&
+      i.uri.includes("Library/Caches")
+    ) {
       await storeImage(
         i.uri,
         `${FileSystem.documentDirectory}images/${i.filename}`
       );
     }
 
-    // delete uri
-    if ("uri" in i) delete i.uri;
+    // Native photos live in the documents directory, so the cache uri is dropped.
+    // Web has no documents directory and must keep the picker uri to render.
+    if (FileSystem.documentDirectory && "uri" in i) delete i.uri;
   });
 };
 
@@ -114,11 +120,21 @@ type ImageData = {
   pinned: boolean;
   disabledDrag: boolean;
   disabledReSorted: boolean;
+  // Present when the photo cannot be copied into the app documents directory
+  // (web). Native builds keep using filename under documentDirectory.
+  uri?: string;
 };
+
+const imageSourceUri = (item: ImageData) =>
+  FileSystem.documentDirectory
+    ? `${FileSystem.documentDirectory}images/${item.filename}`
+    : item.uri;
 
 export default function Index() {
   const isDevEnv = process.env.NODE_ENV === "development";
   const colorScheme = useColorScheme();
+  const tileWidth = Dimensions.get("window").width / 3;
+  const tileHeight = tileWidth / 0.75;
   const scrollViewRef = useRef<ScrollView>(null);
   const [imageData, setImageData] = useState<ImageData[]>([]);
   const [selectedImage, setSelectedImage] = useState<ImageData | undefined>(
@@ -186,14 +202,17 @@ export default function Index() {
           borderColor: isDevEnv ? "yellow" : "",
         }}
       >
+        <View style={{ height: Math.ceil(imageData.length / 3) * tileHeight }}>
         <DraggableGrid
           numColumns={3}
-          itemHeight={Dimensions.get("window").width / 3 / (0.75 / 1)} // row width / aspect ratio
+          itemHeight={tileHeight}
           data={imageData}
           renderItem={(item) => {
             return (
               <View
                 style={{
+                  width: tileWidth,
+                  height: tileHeight,
                   borderWidth: item.key === selectedImage?.key ? 4 : 1,
                   borderColor:
                     item.key === selectedImage?.key
@@ -201,8 +220,6 @@ export default function Index() {
                       : colorScheme === "light"
                       ? "#ffffff"
                       : "#000000",
-                  minHeight: "100%",
-                  minWidth: "100%",
                 }}
               >
                 {!!item.pinned && (
@@ -221,11 +238,12 @@ export default function Index() {
                 <Image
                   key={item.key}
                   style={{
-                    flex: 1,
+                    width: "100%",
+                    height: "100%",
                     resizeMode: "cover",
                   }}
                   source={{
-                    uri: `${FileSystem.documentDirectory}images/${item.filename}`,
+                    uri: imageSourceUri(item),
                   }}
                 />
               </View>
@@ -251,6 +269,7 @@ export default function Index() {
             }
           }}
         />
+        </View>
       </ScrollView>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -475,7 +494,9 @@ export default function Index() {
                     const filename = `${id}-${
                       i.fileName || i.mimeType || ".jpg"
                     }`;
-                    const newUri = `${FileSystem.documentDirectory}images/${filename}`;
+                    const newUri = FileSystem.documentDirectory
+                      ? `${FileSystem.documentDirectory}images/${filename}`
+                      : i.uri;
                     try {
                       await storeImage(i.uri, newUri);
                     } catch (error) {
