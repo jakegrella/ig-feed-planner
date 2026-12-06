@@ -7,14 +7,10 @@
     "icon": "./assets/images/icon.png",
     "scheme": "myapp",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "buildNumber": "4",
       "supportsTablet": true,
       "bundleIdentifier": "com.jakegrella.gridplanner",
-      "splash": {
-        "backgroundColor": "#ffffff"
-      },
       "icon": {
         "dark": "./assets/images/icon-dark.png",
         "light": "./assets/images/icon-light.png"

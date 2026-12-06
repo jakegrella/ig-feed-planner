@@ -5,6 +5,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  type ScrollViewInstance,
   Text,
   TextInput,
   TouchableOpacity,
@@ -17,7 +18,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import DraggableGrid from "react-native-draggable-grid";
 import * as Crypto from "expo-crypto";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import clearCache from "../utils/clearCache";
 import deleteAllContent from "../utils/deleteAllContent";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -135,7 +136,7 @@ export default function Index() {
   const colorScheme = useColorScheme();
   const tileWidth = Dimensions.get("window").width / 3;
   const tileHeight = tileWidth / 0.75;
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const [imageData, setImageData] = useState<ImageData[]>([]);
   const [selectedImage, setSelectedImage] = useState<ImageData | undefined>(
     undefined
