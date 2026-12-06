@@ -18,8 +18,8 @@ import React, { useEffect, useRef, useState } from "react";
 import DraggableGrid from "react-native-draggable-grid";
 import * as Crypto from "expo-crypto";
 import * as FileSystem from "expo-file-system";
-import clearCache from "./utils/clearCache";
-import deleteAllContent from "./utils/deleteAllContent";
+import clearCache from "../utils/clearCache";
+import deleteAllContent from "../utils/deleteAllContent";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const getDirectoryContents = async () => {
