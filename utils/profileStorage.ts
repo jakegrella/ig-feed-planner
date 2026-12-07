@@ -10,7 +10,18 @@ export const getProfile = async (): Promise<Profile> => {
   try {
     const jsonValue = await AsyncStorage.getItem(PROFILE_KEY);
     if (jsonValue == null) return DEFAULT_PROFILE;
-    return { ...DEFAULT_PROFILE, ...JSON.parse(jsonValue) };
+    const parsed = JSON.parse(jsonValue);
+
+    // Migrate briefly-used 16:9 preset to custom.
+    if (parsed.postAspectRatio === "16:9") {
+      parsed.postAspectRatio = "custom";
+      parsed.customAspectWidth =
+        parsed.customAspectWidth ?? DEFAULT_PROFILE.customAspectWidth;
+      parsed.customAspectHeight =
+        parsed.customAspectHeight ?? DEFAULT_PROFILE.customAspectHeight;
+    }
+
+    return { ...DEFAULT_PROFILE, ...parsed };
   } catch (error) {
     console.error("error fetching profile", error);
     return DEFAULT_PROFILE;

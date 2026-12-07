@@ -1,7 +1,14 @@
-import { Button, Dimensions, useColorScheme, View } from "react-native";
+import {
+  Button,
+  Dimensions,
+  Text,
+  useColorScheme,
+  View,
+} from "react-native";
 import Icon from "@expo/vector-icons/Ionicons";
 import * as ImagePicker from "expo-image-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as Crypto from "expo-crypto";
 import * as FileSystem from "expo-file-system/legacy";
@@ -12,9 +19,11 @@ import deleteAllContent from "../utils/deleteAllContent";
 import ProfileHeader from "../components/ProfileHeader";
 import SortableGrid from "../components/SortableGrid";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { resolvePostAspectRatio } from "../types/aspectRatio";
 import type { ImageData, PostPhoto } from "../types/imageData";
 import { storeImage } from "../utils/imageStorage";
 import { migrateImageData } from "../utils/migrateImageData";
+import { getProfile } from "../utils/profileStorage";
 
 const getDirectoryContents = async () => {
   try {
@@ -29,14 +38,18 @@ const getDirectoryContents = async () => {
 };
 
 export default function Index() {
-  const isDevEnv = process.env.NODE_ENV === "development";
   const colorScheme = useColorScheme();
   const router = useRouter();
   const tileWidth = Dimensions.get("window").width / 3;
-  const tileHeight = tileWidth / 0.75;
+  const [aspectRatio, setAspectRatio] = useState(
+    resolvePostAspectRatio({})
+  );
+  const tileHeight = tileWidth / aspectRatio;
   const [imageData, setImageData] = useState<ImageData[]>([]);
   const [scrollEnabled, setScrollEnabled] = useState(true);
+  const [developerMode, setDeveloperMode] = useState(false);
   const hasLoadedRef = useRef(false);
+  const appVersion = Constants.expoConfig?.version ?? "unknown";
 
   const loadImageData = useCallback(async () => {
     try {
@@ -57,6 +70,10 @@ export default function Index() {
   useFocusEffect(
     useCallback(() => {
       loadImageData();
+      getProfile().then((profile) => {
+        setAspectRatio(resolvePostAspectRatio(profile));
+        setDeveloperMode(profile.developerMode);
+      });
     }, [loadImageData])
   );
 
@@ -78,19 +95,20 @@ export default function Index() {
       style={{
         flex: 1,
         backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-        borderWidth: isDevEnv ? 2 : NaN,
-        borderColor: isDevEnv ? "red" : "",
+        borderWidth: developerMode ? 2 : 0,
+        borderColor: developerMode ? "red" : "transparent",
       }}
     >
       <ScrollView
         scrollEnabled={scrollEnabled}
         style={{
-          borderWidth: isDevEnv ? 2 : NaN,
-          borderColor: isDevEnv ? "yellow" : "",
+          borderWidth: developerMode ? 2 : 0,
+          borderColor: developerMode ? "yellow" : "transparent",
         }}
       >
         <ProfileHeader />
         <SortableGrid
+          key={aspectRatio}
           data={imageData}
           numColumns={3}
           itemWidth={tileWidth}
@@ -105,7 +123,7 @@ export default function Index() {
           }}
         />
       </ScrollView>
-      {isDevEnv && (
+      {developerMode && (
         <View
           style={{
             height: 60,
@@ -125,6 +143,15 @@ export default function Index() {
             }}
             title="clr"
           />
+          <Text
+            style={{
+              color: colorScheme === "light" ? "#666666" : "#aaaaaa",
+              fontSize: 12,
+              fontWeight: "600",
+            }}
+          >
+            v{appVersion}
+          </Text>
           <Button
             onPress={async () => {
               await getDirectoryContents();
