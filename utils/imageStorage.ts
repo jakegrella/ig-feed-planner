@@ -1,10 +1,16 @@
 import * as FileSystem from "expo-file-system/legacy";
 import type { ImageData, PostPhoto } from "../types/imageData";
 
-export const photoSourceUri = (photo: PostPhoto) =>
+/** Native builds store images under documentDirectory/images. */
+export const imagesDirectoryUri = () =>
   FileSystem.documentDirectory
-    ? `${FileSystem.documentDirectory}images/${photo.filename}`
-    : photo.uri;
+    ? `${FileSystem.documentDirectory}images/`
+    : undefined;
+
+export const photoSourceUri = (photo: PostPhoto) => {
+  const dir = imagesDirectoryUri();
+  return dir ? `${dir}${photo.filename}` : photo.uri;
+};
 
 export const coverPhotoUri = (item: ImageData) => {
   const cover = item.photos[0];
@@ -12,11 +18,10 @@ export const coverPhotoUri = (item: ImageData) => {
 };
 
 export const deleteDirectoryItem = async (filename: string) => {
+  const dir = imagesDirectoryUri();
+  if (!dir) return;
   try {
-    await FileSystem.deleteAsync(
-      FileSystem.documentDirectory + "images/" + filename
-    );
-    console.log("successfully deleted directory item");
+    await FileSystem.deleteAsync(`${dir}${filename}`);
   } catch (error) {
     console.error("error deleting directory item", error);
   }
@@ -29,12 +34,10 @@ export const deletePostPhotos = async (item: ImageData) => {
 };
 
 export const storeImage = async (cacheUri: string, desiredUri: string) => {
-  if (!FileSystem.documentDirectory) return;
+  const dir = imagesDirectoryUri();
+  if (!dir) return;
   try {
-    await FileSystem.makeDirectoryAsync(
-      FileSystem.documentDirectory + "images/",
-      { intermediates: true }
-    );
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
     await FileSystem.copyAsync({ from: cacheUri, to: desiredUri });
   } catch (error) {
     console.error("failed to add file to dir", error);

@@ -1,4 +1,4 @@
-import { Image, useColorScheme, View } from "react-native";
+import { Image, View } from "react-native";
 import Icon from "@expo/vector-icons/Ionicons";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -8,7 +8,9 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useEffect } from "react";
+import { useTheme } from "../theme";
 import type { ImageData } from "../types/imageData";
+import { shouldShowCarouselBadge } from "../utils/gridBadges";
 import { coverPhotoUri } from "../utils/imageStorage";
 
 type SortableGridItemProps = {
@@ -36,7 +38,7 @@ export default function SortableGridItem({
   onMove,
   onItemPress,
 }: SortableGridItemProps) {
-  const colorScheme = useColorScheme();
+  const theme = useTheme();
   const indexSV = useSharedValue(index);
   const isDragging = useSharedValue(false);
   const translateX = useSharedValue(0);
@@ -44,7 +46,7 @@ export default function SortableGridItem({
   const originIndex = useSharedValue(index);
   const lastTargetIndex = useSharedValue(index);
   const coverUri = coverPhotoUri(item);
-  const isCarousel = item.photos.length > 1;
+  const showCarouselBadge = shouldShowCarouselBadge(item);
 
   useEffect(() => {
     indexSV.value = index;
@@ -148,14 +150,14 @@ export default function SortableGridItem({
             width: itemWidth,
             height: itemHeight,
             borderWidth: 1,
-            borderColor: colorScheme === "light" ? "#ffffff" : "#000000",
+            borderColor: theme.background,
           }}
         >
           {!!item.pinned && (
             <Icon
               name="pin"
               size={32}
-              color="#ffffff"
+              color={theme.onOverlay}
               style={{
                 position: "absolute",
                 top: 6,
@@ -164,14 +166,14 @@ export default function SortableGridItem({
               }}
             />
           )}
-          {isCarousel && (
+          {showCarouselBadge && (
             <Icon
               name="copy"
               size={16}
-              color="#ffffff"
+              color={theme.onOverlay}
               style={{
                 position: "absolute",
-                top: item.pinned ? 40 : 8,
+                top: 8,
                 right: 8,
                 zIndex: 2,
               }}
@@ -191,7 +193,7 @@ export default function SortableGridItem({
               style={{
                 width: "100%",
                 height: "100%",
-                backgroundColor: "#dddddd",
+                backgroundColor: theme.placeholder,
               }}
             />
           )}

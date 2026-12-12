@@ -1,30 +1,45 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import Icon from "@expo/vector-icons/Ionicons";
-import * as Crypto from "expo-crypto";
-import * as FileSystem from "expo-file-system/legacy";
-import * as ImagePicker from "expo-image-picker";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
+  Alert,
+  Image,
+  ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import PhotoReorderGrid from "../../components/PhotoReorderGrid";
 import PostCarousel from "../../components/PostCarousel";
+import { useTheme } from "../../theme";
+import { resolvePostAspectRatio } from "../../types/aspectRatio";
 import type { ImageData, PostPhoto } from "../../types/imageData";
-import { deletePostPhotos, storeImage } from "../../utils/imageStorage";
-import { migrateImageData } from "../../utils/migrateImageData";
+import { DEFAULT_PROFILE, type Profile } from "../../types/profile";
+import {
+  getCaptionDisplay,
+  updatePostCaption,
+} from "../../utils/captionEdits";
+import { loadFeed, saveFeed } from "../../utils/feedStorage";
+import { deletePostPhotos } from "../../utils/imageStorage";
+import { pickAndStorePhotos } from "../../utils/pickImages";
+import {
+  appendPostPhotos,
+  countPinned,
+  MAX_PINNED_POSTS,
+  removePost,
+  togglePostPin,
+  updatePostPhotos,
+} from "../../utils/postEdits";
+import { avatarSourceUri, getProfile } from "../../utils/profileStorage";
 
 export default function ImageDetail() {
   const { key } = useLocalSearchParams<{ key: string }>();
+  const postKey = Array.isArray(key) ? key[0] : key;
   const router = useRouter();
-  const colorScheme = useColorScheme();
+  const theme = useTheme();
   const [imageData, setImageData] = useState<ImageData[]>([]);
   const [editCaptionActive, setEditCaptionActive] = useState(false);
   const [captionText, setCaptionText] = useState("");
@@ -32,14 +47,21 @@ export default function ImageDetail() {
   const [reorderActive, setReorderActive] = useState(false);
   const [draftPhotos, setDraftPhotos] = useState<PostPhoto[]>([]);
   const [carouselKey, setCarouselKey] = useState(0);
+  const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
+
+  const aspectRatio = resolvePostAspectRatio(profile);
+  const avatarUri = avatarSourceUri(profile);
+
+  useFocusEffect(
+    useCallback(() => {
+      getProfile().then(setProfile);
+    }, [])
+  );
 
   useEffect(() => {
     const load = async () => {
       try {
-        const jsonValue = await AsyncStorage.getItem("imageData");
-        if (jsonValue != null) {
-          setImageData(await migrateImageData(JSON.parse(jsonValue)));
-        }
+        setImageData(await loadFeed());
       } catch (error) {
         console.error(error);
       } finally {
@@ -51,28 +73,38 @@ export default function ImageDetail() {
 
   useEffect(() => {
     if (!loaded) return;
-    const persist = async () => {
-      try {
-        await AsyncStorage.setItem("imageData", JSON.stringify(imageData));
-      } catch (error) {
-        console.error(error);
-      }
-    };
-    persist();
+    saveFeed(imageData);
   }, [imageData, loaded]);
 
   const selectedImage = useMemo(
-    () => imageData.find((item) => item.key === key),
-    [imageData, key]
+    () => imageData.find((item) => item.key === postKey),
+    [imageData, postKey]
   );
 
-  const pinCount = useMemo(
-    () => imageData.reduce((count, item) => (item.pinned ? count + 1 : count), 0),
-    [imageData]
-  );
-
-  const iconColor = colorScheme === "light" ? "#000000" : "#ffffff";
+  const pinCount = useMemo(() => countPinned(imageData), [imageData]);
   const canReorder = (selectedImage?.photos.length ?? 0) > 1;
+  const { text: captionDisplay, isPlaceholder: captionIsPlaceholder } =
+    getCaptionDisplay(selectedImage?.caption);
+
+  const saveCaption = () => {
+    if (!selectedImage) return;
+    setImageData((prev) =>
+      updatePostCaption(prev, selectedImage.key, captionText)
+    );
+    setEditCaptionActive(false);
+  };
+
+  const cancelCaptionEdit = () => {
+    if (!selectedImage) return;
+    setCaptionText(selectedImage.caption);
+    setEditCaptionActive(false);
+  };
+
+  const startCaptionEdit = () => {
+    if (!selectedImage) return;
+    setEditCaptionActive(true);
+    setCaptionText(selectedImage.caption);
+  };
 
   const startReorder = () => {
     if (!selectedImage || !canReorder) return;
@@ -88,36 +120,92 @@ export default function ImageDetail() {
 
   const saveReorder = () => {
     if (!selectedImage) return;
-    const copyImageData = [...imageData];
-    const selectedImageIndex = copyImageData.findIndex(
-      (i) => i.key === selectedImage.key
+    setImageData((prev) =>
+      updatePostPhotos(prev, selectedImage.key, draftPhotos)
     );
-    copyImageData[selectedImageIndex] = {
-      ...copyImageData[selectedImageIndex],
-      photos: draftPhotos,
-    };
-    setImageData(copyImageData);
     setReorderActive(false);
     setDraftPhotos([]);
     setCarouselKey((value) => value + 1);
   };
 
+  const deletePost = async () => {
+    if (!selectedImage) return;
+    try {
+      const next = removePost(imageData, selectedImage.key);
+      await deletePostPhotos(selectedImage);
+      await saveFeed(next);
+      setImageData(next);
+      router.back();
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const onTogglePin = () => {
+    if (!selectedImage) return;
+    setImageData((prev) => togglePostPin(prev, selectedImage.key));
+  };
+
+  const addPhotos = async () => {
+    if (!selectedImage) return;
+    try {
+      const photos = await pickAndStorePhotos({
+        allowsMultipleSelection: true,
+      });
+      if (!photos) return;
+
+      setImageData((prev) =>
+        appendPostPhotos(prev, selectedImage.key, photos)
+      );
+      setCarouselKey((value) => value + 1);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const openPlannerMenu = () => {
+    if (!selectedImage) return;
+
+    const atPinLimit =
+      !selectedImage.pinned && pinCount >= MAX_PINNED_POSTS;
+
+    Alert.alert("Post actions", undefined, [
+      {
+        text: selectedImage.pinned
+          ? "Unpin"
+          : atPinLimit
+            ? "Pin (max 3 reached)"
+            : "Pin",
+        onPress: atPinLimit ? undefined : onTogglePin,
+      },
+      { text: "Add photos", onPress: addPhotos },
+      ...(canReorder
+        ? [{ text: "Reorder photos", onPress: startReorder }]
+        : []),
+      {
+        text: "Delete post",
+        style: "destructive" as const,
+        onPress: deletePost,
+      },
+      { text: "Cancel", style: "cancel" as const },
+    ]);
+  };
+
   if (loaded && !selectedImage) {
     return (
       <SafeAreaView
-        style={{
-          flex: 1,
-          backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
+        style={[styles.flex, { backgroundColor: theme.background }]}
       >
-        <Text style={{ color: iconColor, marginBottom: 16 }}>
-          Image not found
-        </Text>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Text style={{ color: iconColor, fontWeight: "700" }}>Go back</Text>
-        </TouchableOpacity>
+        <View style={styles.centered}>
+          <Text style={{ color: theme.text, marginBottom: 16 }}>
+            Image not found
+          </Text>
+          <TouchableOpacity onPress={() => router.back()}>
+            <Text style={{ color: theme.text, fontWeight: "700" }}>
+              Go back
+            </Text>
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     );
   }
@@ -125,279 +213,300 @@ export default function ImageDetail() {
   if (!selectedImage) {
     return (
       <SafeAreaView
-        style={{
-          flex: 1,
-          backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-        }}
+        style={[styles.flex, { backgroundColor: theme.background }]}
       />
     );
   }
 
-  return (
-    <SafeAreaView
-      style={{
-        flex: 1,
-        backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: 16,
-          paddingVertical: 8,
-          minHeight: 48,
-        }}
+  if (reorderActive) {
+    return (
+      <SafeAreaView
+        style={[styles.flex, { backgroundColor: theme.background }]}
       >
-        {reorderActive ? (
-          <>
-            <TouchableOpacity onPress={cancelReorder} hitSlop={12}>
-              <Text style={{ color: iconColor, fontSize: 16 }}>Cancel</Text>
-            </TouchableOpacity>
+        <View style={styles.reorderHeader}>
+          <TouchableOpacity onPress={cancelReorder} hitSlop={12}>
+            <Text style={{ color: theme.text, fontSize: 16 }}>Cancel</Text>
+          </TouchableOpacity>
+          <Text
+            style={{ color: theme.text, fontSize: 17, fontWeight: "700" }}
+          >
+            Reorder
+          </Text>
+          <TouchableOpacity onPress={saveReorder} hitSlop={12}>
             <Text
               style={{
-                color: iconColor,
-                fontSize: 17,
+                color: theme.accent,
+                fontSize: 16,
                 fontWeight: "700",
               }}
             >
-              Reorder
+              Done
             </Text>
-            <TouchableOpacity onPress={saveReorder} hitSlop={12}>
+          </TouchableOpacity>
+        </View>
+        <PhotoReorderGrid photos={draftPhotos} onOrderChange={setDraftPhotos} />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.flex, { backgroundColor: theme.background }]}>
+      <View style={styles.header}>
+        {editCaptionActive ? (
+          <>
+            <TouchableOpacity
+              onPress={cancelCaptionEdit}
+              hitSlop={12}
+              style={styles.headerSideAction}
+            >
+              <Text style={{ color: theme.text, fontSize: 16 }}>Cancel</Text>
+            </TouchableOpacity>
+            <Text
+              pointerEvents="none"
+              style={[styles.headerTitle, { color: theme.text }]}
+            >
+              Edit caption
+            </Text>
+            <TouchableOpacity
+              onPress={saveCaption}
+              hitSlop={12}
+              style={[styles.headerSideAction, styles.headerSideActionEnd]}
+            >
               <Text
                 style={{
-                  color: "#3B6EF5",
+                  color: theme.accent,
                   fontSize: 16,
                   fontWeight: "700",
                 }}
               >
-                Done
+                Save
               </Text>
             </TouchableOpacity>
           </>
         ) : (
-          <Icon
-            name="chevron-back"
-            size={32}
-            color={iconColor}
-            onPress={() => router.back()}
-          />
+          <>
+            <TouchableOpacity
+              onPress={() => router.back()}
+              hitSlop={12}
+              style={styles.backButton}
+            >
+              <Icon name="chevron-back" size={28} color={theme.text} />
+            </TouchableOpacity>
+            {avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={styles.avatar} />
+            ) : (
+              <View
+                style={[styles.avatar, { backgroundColor: theme.accent }]}
+              />
+            )}
+            <Text
+              style={[styles.handle, { color: theme.text }]}
+              numberOfLines={1}
+            >
+              {profile.handle}
+            </Text>
+            <TouchableOpacity
+              onPress={openPlannerMenu}
+              hitSlop={12}
+              style={styles.menuButton}
+              accessibilityLabel="Post actions"
+            >
+              <Icon name="ellipsis-horizontal" size={22} color={theme.text} />
+            </TouchableOpacity>
+          </>
         )}
       </View>
 
-      {reorderActive ? (
-        <PhotoReorderGrid photos={draftPhotos} onOrderChange={setDraftPhotos} />
+      {editCaptionActive ? (
+        <TextInput
+          placeholder="add your caption here..."
+          placeholderTextColor={theme.muted}
+          value={captionText}
+          onChangeText={setCaptionText}
+          multiline
+          autoFocus
+          blurOnSubmit={false}
+          style={[styles.captionInput, { color: theme.text }]}
+        />
       ) : (
-        <PostCarousel key={carouselKey} photos={selectedImage.photos} />
-      )}
-
-      {!reorderActive && (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        <ScrollView
+          style={styles.flex}
+          keyboardShouldPersistTaps="always"
+          contentContainerStyle={styles.scrollContent}
         >
-          {editCaptionActive && (
-            <View>
-              <TextInput
-                placeholder="Add a caption..."
-                value={captionText}
-                onChangeText={setCaptionText}
-                multiline
-                style={{
-                  color: colorScheme === "light" ? "black" : "white",
-                  padding: 8,
-                  height: 200,
-                }}
-              />
-              <View style={{ display: "flex", flexDirection: "row" }}>
-                <TouchableOpacity
-                  style={{
-                    width: "25%",
-                    backgroundColor: "#FF7083",
-                    padding: 8,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                  onPress={() => {
-                    setCaptionText(selectedImage.caption);
-                    setEditCaptionActive(false);
-                  }}
-                >
-                  <Text style={{ fontSize: 20, fontWeight: 700 }}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={{
-                    width: "75%",
-                    backgroundColor: "#CFF27E",
-                    padding: 8,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                  onPress={() => {
-                    const copyImageData = [...imageData];
-                    const selectedImageIndex = copyImageData.findIndex(
-                      (i) => i.key === selectedImage.key
-                    );
-                    copyImageData[selectedImageIndex].caption = captionText;
-                    setImageData(copyImageData);
-                    setCaptionText(copyImageData[selectedImageIndex].caption);
-                    setEditCaptionActive(false);
-                  }}
-                >
-                  <Text style={{ fontSize: 20, fontWeight: 700 }}>Save</Text>
-                </TouchableOpacity>
-              </View>
+          <PostCarousel
+            key={carouselKey}
+            photos={selectedImage.photos}
+            aspectRatio={aspectRatio}
+          />
+
+          {/* Decorative Instagram-style chrome — not interactive */}
+          <View style={styles.actionsRow} pointerEvents="none">
+            <View style={styles.actionsLeft}>
+              <Icon name="heart" size={26} color={theme.like} />
+              <Icon name="chatbubble-outline" size={24} color={theme.text} />
+              <Icon name="repeat-outline" size={26} color={theme.text} />
+              <Icon name="paper-plane-outline" size={24} color={theme.text} />
             </View>
-          )}
-
-          <View
-            style={{
-              backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-              boxShadow: "0 -1px 4px rgba(0, 0, 0, 0.05)",
-              display: "flex",
-              flexDirection: "row",
-              justifyContent: "flex-start",
-              gap: 50,
-              paddingVertical: 10,
-              paddingHorizontal: 20,
-            }}
-          >
-            <Icon
-              name="trash-outline"
-              size={32}
-              disabled={editCaptionActive}
-              color={editCaptionActive ? "#b0b3bf" : iconColor}
-              onPress={async () => {
-                try {
-                  const filteredImageData = imageData.filter(
-                    (i) => i.key !== selectedImage.key
-                  );
-                  await deletePostPhotos(selectedImage);
-                  await AsyncStorage.setItem(
-                    "imageData",
-                    JSON.stringify(filteredImageData)
-                  );
-                  setImageData(filteredImageData);
-                  router.back();
-                } catch (error) {
-                  console.error(error);
-                }
-              }}
-            />
-            <Icon
-              name={selectedImage.pinned ? "pin" : "pin-outline"}
-              size={32}
-              color={
-                !selectedImage.pinned && pinCount === 3 ? "#b0b3bf" : iconColor
-              }
-              disabled={!selectedImage.pinned && pinCount === 3}
-              onPress={() => {
-                try {
-                  const copyImageData = [...imageData];
-                  const selectedImageIndex = copyImageData.findIndex(
-                    (i) => i.key === selectedImage.key
-                  );
-                  copyImageData[selectedImageIndex].pinned =
-                    !selectedImage.pinned;
-                  copyImageData[selectedImageIndex].disabledDrag =
-                    !selectedImage.disabledDrag;
-                  copyImageData[selectedImageIndex].disabledReSorted =
-                    !selectedImage.disabledReSorted;
-
-                  copyImageData.sort(
-                    (x, y) =>
-                      (y.pinned === true ? 1 : 0) - (x.pinned === true ? 1 : 0)
-                  );
-                  setImageData(copyImageData);
-                } catch (error) {
-                  console.error(error);
-                }
-              }}
-            />
-            <Icon
-              name={
-                editCaptionActive
-                  ? "chatbubble-ellipses"
-                  : "chatbubble-ellipses-outline"
-              }
-              disabled={editCaptionActive}
-              size={32}
-              color={iconColor}
-              onPress={() => {
-                if (!editCaptionActive) {
-                  setEditCaptionActive(true);
-                  setCaptionText(selectedImage.caption);
-                }
-              }}
-            />
-            {canReorder && (
-              <Icon
-                name="reorder-three"
-                size={32}
-                disabled={editCaptionActive}
-                color={editCaptionActive ? "#b0b3bf" : iconColor}
-                onPress={startReorder}
-              />
-            )}
-            <Icon
-              name="add"
-              size={32}
-              disabled={editCaptionActive}
-              color={editCaptionActive ? "#b0b3bf" : iconColor}
-              onPress={async () => {
-                if (editCaptionActive) return;
-                try {
-                  const result = await ImagePicker.launchImageLibraryAsync({
-                    mediaTypes: ["images"],
-                    allowsMultipleSelection: true,
-                  });
-
-                  if (result.canceled || result.assets.length === 0) return;
-
-                  const newPhotos: PostPhoto[] = await Promise.all(
-                    result.assets.map(async (asset) => {
-                      const id = Crypto.randomUUID();
-                      const filename = `${id}-${
-                        asset.fileName || asset.mimeType || ".jpg"
-                      }`;
-                      const newUri = FileSystem.documentDirectory
-                        ? `${FileSystem.documentDirectory}images/${filename}`
-                        : asset.uri;
-                      try {
-                        await storeImage(asset.uri, newUri);
-                      } catch (error) {
-                        console.error(error);
-                      }
-
-                      return FileSystem.documentDirectory
-                        ? { filename }
-                        : { filename, uri: newUri };
-                    })
-                  );
-
-                  const copyImageData = [...imageData];
-                  const selectedImageIndex = copyImageData.findIndex(
-                    (i) => i.key === selectedImage.key
-                  );
-                  copyImageData[selectedImageIndex] = {
-                    ...copyImageData[selectedImageIndex],
-                    photos: [
-                      ...copyImageData[selectedImageIndex].photos,
-                      ...newPhotos,
-                    ],
-                  };
-                  setImageData(copyImageData);
-                  setCarouselKey((value) => value + 1);
-                } catch (error) {
-                  console.error(error);
-                }
-              }}
-            />
+            <Icon name="bookmark-outline" size={24} color={theme.text} />
           </View>
-        </KeyboardAvoidingView>
+
+          <View style={styles.likedByRow}>
+            <View style={styles.likedByAvatars}>
+              {theme.likedByAvatars.map((color, index) => (
+                <View
+                  key={color}
+                  style={[
+                    styles.likedByAvatar,
+                    {
+                      backgroundColor: color,
+                      borderColor: theme.background,
+                      marginLeft: index === 0 ? 0 : -8,
+                      zIndex: theme.likedByAvatars.length - index,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            <Text style={[styles.likedByText, { color: theme.text }]}>
+              Liked by <Text style={styles.likedByBold}>bubsyapp</Text> and
+              others
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            onPress={startCaptionEdit}
+            activeOpacity={0.7}
+            style={styles.captionRow}
+          >
+            <Text style={[styles.captionText, { color: theme.text }]}>
+              <Text style={styles.handle}>{profile.handle}</Text>
+              {"  "}
+              <Text
+                style={
+                  captionIsPlaceholder ? { color: theme.muted } : undefined
+                }
+              >
+                {captionDisplay}
+              </Text>
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
       )}
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  centered: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    gap: 10,
+    minHeight: 48,
+  },
+  headerTitle: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    textAlign: "center",
+    fontSize: 17,
+    fontWeight: "700",
+  },
+  headerSideAction: {
+    zIndex: 1,
+    minWidth: 64,
+  },
+  headerSideActionEnd: {
+    marginLeft: "auto",
+    alignItems: "flex-end",
+  },
+  backButton: {
+    marginRight: -4,
+  },
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  handle: {
+    fontSize: 14,
+    fontWeight: "700",
+    flexShrink: 1,
+  },
+  menuButton: {
+    marginLeft: "auto",
+    paddingHorizontal: 8,
+  },
+  reorderHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    minHeight: 48,
+  },
+  scrollContent: {
+    paddingBottom: 24,
+  },
+  actionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+  },
+  actionsLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+  },
+  likedByRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    gap: 10,
+    marginBottom: 10,
+  },
+  likedByAvatars: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  likedByAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+  },
+  likedByText: {
+    fontSize: 14,
+    flexShrink: 1,
+  },
+  likedByBold: {
+    fontWeight: "700",
+  },
+  captionRow: {
+    paddingHorizontal: 14,
+  },
+  captionText: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  captionInput: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    textAlignVertical: "top",
+    fontSize: 14,
+  },
+});

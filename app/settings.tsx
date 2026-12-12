@@ -1,6 +1,5 @@
 import Icon from "@expo/vector-icons/Ionicons";
 import * as Crypto from "expo-crypto";
-import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -14,10 +13,10 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { palette, useTheme } from "../theme";
 import {
   DEFAULT_CUSTOM_ASPECT_HEIGHT,
   DEFAULT_CUSTOM_ASPECT_WIDTH,
@@ -34,7 +33,7 @@ import {
   startAvatarEditSession,
   type AvatarEditSession,
 } from "../utils/avatarEdits";
-import { storeImage } from "../utils/imageStorage";
+import { imagesDirectoryUri, storeImage } from "../utils/imageStorage";
 import {
   avatarSourceUri,
   clearAvatarFile,
@@ -44,12 +43,11 @@ import {
 
 export default function Settings() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const isLight = colorScheme === "light";
-  const textColor = isLight ? "#000000" : "#ffffff";
-  const borderColor = isLight ? "#e0e0e0" : "#333333";
-  const mutedColor = isLight ? "#666666" : "#aaaaaa";
-  const backgroundColor = isLight ? "#ffffff" : "#000000";
+  const theme = useTheme();
+  const textColor = theme.text;
+  const borderColor = theme.border;
+  const mutedColor = theme.muted;
+  const backgroundColor = theme.background;
 
   const [handle, setHandle] = useState(DEFAULT_PROFILE.handle);
   const [displayName, setDisplayName] = useState(DEFAULT_PROFILE.displayName);
@@ -124,11 +122,10 @@ export default function Settings() {
       const asset = result.assets[0];
       const id = Crypto.randomUUID();
       const filename = `avatar-${id}.jpg`;
-      const newUri = FileSystem.documentDirectory
-        ? `${FileSystem.documentDirectory}images/${filename}`
-        : asset.uri;
+      const dir = imagesDirectoryUri();
+      const newUri = dir ? `${dir}${filename}` : asset.uri;
 
-      if (FileSystem.documentDirectory) {
+      if (dir) {
         await storeImage(asset.uri, newUri);
         setAvatarSession((session) =>
           draftSetAvatar(session, {
@@ -207,9 +204,6 @@ export default function Settings() {
                   ) : (
                     <View style={[styles.avatar, styles.avatarPlaceholder]} />
                   )}
-                  <View style={styles.avatarBadge}>
-                    <Icon name="camera" size={14} color="#ffffff" />
-                  </View>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={onPickAvatar} activeOpacity={0.7}>
                   <Text style={styles.changePhotoText}>Change photo</Text>
@@ -283,11 +277,9 @@ export default function Settings() {
                     style={[
                       styles.aspectOption,
                       {
-                        borderColor: selected ? "#3B6EF5" : borderColor,
+                        borderColor: selected ? theme.accent : borderColor,
                         backgroundColor: selected
-                          ? isLight
-                            ? "#eef3ff"
-                            : "#122039"
+                          ? theme.accentSoft
                           : backgroundColor,
                       },
                     ]}
@@ -300,14 +292,14 @@ export default function Settings() {
                         styles.aspectPreview,
                         {
                           aspectRatio: previewRatio,
-                          borderColor: selected ? "#3B6EF5" : mutedColor,
+                          borderColor: selected ? theme.accent : mutedColor,
                         },
                       ]}
                     />
                     <Text
                       style={[
                         styles.aspectLabel,
-                        { color: selected ? "#3B6EF5" : textColor },
+                        { color: selected ? theme.accent : textColor },
                       ]}
                     >
                       {option.label}
@@ -369,8 +361,8 @@ export default function Settings() {
               <Switch
                 value={developerMode}
                 onValueChange={setDeveloperMode}
-                trackColor={{ false: borderColor, true: "#3B6EF5" }}
-                thumbColor="#ffffff"
+                trackColor={{ false: borderColor, true: theme.accent }}
+                thumbColor={theme.onAccent}
               />
             </View>
             {developerMode && (
@@ -446,23 +438,10 @@ const styles = StyleSheet.create({
     borderRadius: 48,
   },
   avatarPlaceholder: {
-    backgroundColor: "#3B6EF5",
-  },
-  avatarBadge: {
-    position: "absolute",
-    right: 2,
-    bottom: 2,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "#3B6EF5",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "#ffffff",
+    backgroundColor: palette.accent,
   },
   changePhotoText: {
-    color: "#3B6EF5",
+    color: palette.accent,
     fontSize: 13,
     fontWeight: "600",
     textAlign: "center",
@@ -543,13 +522,13 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     marginTop: 24,
-    backgroundColor: "#3B6EF5",
+    backgroundColor: palette.accent,
     borderRadius: 10,
     paddingVertical: 14,
     alignItems: "center",
   },
   saveButtonText: {
-    color: "#ffffff",
+    color: palette.white,
     fontSize: 16,
     fontWeight: "700",
   },

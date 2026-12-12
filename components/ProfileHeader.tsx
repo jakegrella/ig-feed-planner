@@ -5,17 +5,16 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 import Icon from "@expo/vector-icons/Ionicons";
+import { palette, useTheme } from "../theme";
 import { DEFAULT_PROFILE, type Profile } from "../types/profile";
 import { avatarSourceUri, getProfile } from "../utils/profileStorage";
 
 export default function ProfileHeader() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const textColor = colorScheme === "light" ? "#000000" : "#ffffff";
+  const theme = useTheme();
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
 
   useFocusEffect(
@@ -38,10 +37,10 @@ export default function ProfileHeader() {
           <View style={[styles.avatar, styles.avatarPlaceholder]} />
         )}
         <View style={styles.nameColumn}>
-          <Text style={[styles.handle, { color: textColor }]}>
+          <Text style={[styles.handle, { color: theme.text }]}>
             {profile.handle}
           </Text>
-          <Text style={[styles.displayName, { color: textColor }]}>
+          <Text style={[styles.displayName, { color: theme.text }]}>
             {profile.displayName}
           </Text>
         </View>
@@ -51,7 +50,7 @@ export default function ProfileHeader() {
         hitSlop={12}
         accessibilityLabel="Settings"
       >
-        <Icon name="settings-outline" size={20} color={textColor} />
+        <Icon name="settings-outline" size={20} color={theme.text} />
       </TouchableOpacity>
     </View>
   );
@@ -78,7 +77,7 @@ const styles = StyleSheet.create({
     borderRadius: 40,
   },
   avatarPlaceholder: {
-    backgroundColor: "#3B6EF5",
+    backgroundColor: palette.accent,
   },
   nameColumn: {
     flexDirection: "column",

@@ -7,6 +7,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { palette } from "../theme";
 import type { PostPhoto } from "../types/imageData";
 import { photoSourceUri } from "../utils/imageStorage";
 
@@ -162,20 +163,20 @@ const styles = StyleSheet.create({
   placeholder: {
     width: "100%",
     height: "100%",
-    backgroundColor: "#dddddd",
+    backgroundColor: palette.placeholder,
     borderRadius: 8,
   },
   coverBadge: {
     position: "absolute",
     left: 10,
     bottom: 10,
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
+    backgroundColor: palette.overlay,
     borderRadius: 4,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
   coverBadgeText: {
-    color: "#ffffff",
+    color: palette.white,
     fontSize: 11,
     fontWeight: "700",
   },
@@ -186,13 +187,13 @@ const styles = StyleSheet.create({
     minWidth: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
+    backgroundColor: palette.overlay,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 5,
   },
   indexBadgeText: {
-    color: "#ffffff",
+    color: palette.white,
     fontSize: 11,
     fontWeight: "700",
   },

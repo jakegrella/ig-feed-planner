@@ -8,13 +8,14 @@ import {
 export type Profile = {
   handle: string;
   displayName: string;
-  // Native builds store a filename under documentDirectory/images.
-  // Web keeps the picker uri because there is no documents directory.
+  /** Native: filename under documentDirectory/images. */
   avatarFilename?: string;
+  /** Web: picker uri when documents directory is unavailable. */
   avatarUri?: string;
   postAspectRatio: PostAspectRatioId;
   customAspectWidth: number;
   customAspectHeight: number;
+  /** Enables debug borders and home-screen clear/log tools. */
   developerMode: boolean;
 };
 

@@ -8,13 +8,12 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test": "jest --watchAll",
+    "test:ci": "jest --ci --watchAll=false",
+    "test:regression": "jest --ci --watchAll=false __tests__/regression",
     "postinstall": "patch-package",
     "lint": "expo lint",
     "build:ios": "eas build --platform ios",
     "submit": "eas submit -p ios --latest"
-  },
-  "jest": {
-    "preset": "jest-expo"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

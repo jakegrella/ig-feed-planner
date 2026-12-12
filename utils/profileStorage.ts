@@ -1,14 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as FileSystem from "expo-file-system/legacy";
+import { STORAGE_KEYS } from "../constants/storage";
 import { DEFAULT_PROFILE, type Profile } from "../types/profile";
 import type { AvatarFields } from "./avatarEdits";
-import { deleteDirectoryItem } from "./imageStorage";
-
-const PROFILE_KEY = "profile";
+import { deleteDirectoryItem, imagesDirectoryUri } from "./imageStorage";
 
 export const getProfile = async (): Promise<Profile> => {
   try {
-    const jsonValue = await AsyncStorage.getItem(PROFILE_KEY);
+    const jsonValue = await AsyncStorage.getItem(STORAGE_KEYS.profile);
     if (jsonValue == null) return DEFAULT_PROFILE;
     const parsed = JSON.parse(jsonValue);
 
@@ -30,15 +28,16 @@ export const getProfile = async (): Promise<Profile> => {
 
 export const saveProfile = async (profile: Profile): Promise<void> => {
   try {
-    await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    await AsyncStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(profile));
   } catch (error) {
     console.error("error saving profile", error);
   }
 };
 
 export const avatarSourceUri = (avatar: AvatarFields): string | undefined => {
-  if (FileSystem.documentDirectory && avatar.avatarFilename) {
-    return `${FileSystem.documentDirectory}images/${avatar.avatarFilename}`;
+  const dir = imagesDirectoryUri();
+  if (dir && avatar.avatarFilename) {
+    return `${dir}${avatar.avatarFilename}`;
   }
   return avatar.avatarUri;
 };

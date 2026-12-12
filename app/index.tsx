@@ -1,49 +1,50 @@
+import Icon from "@expo/vector-icons/Ionicons";
+import Constants from "expo-constants";
+import * as FileSystem from "expo-file-system/legacy";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Dimensions,
+  StyleSheet,
   Text,
-  useColorScheme,
+  TouchableOpacity,
   View,
 } from "react-native";
-import Icon from "@expo/vector-icons/Ionicons";
-import * as ImagePicker from "expo-image-picker";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import Constants from "expo-constants";
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import * as Crypto from "expo-crypto";
-import * as FileSystem from "expo-file-system/legacy";
-import { useFocusEffect, useRouter } from "expo-router";
 import { ScrollView } from "react-native-gesture-handler";
-import clearCache from "../utils/clearCache";
-import deleteAllContent from "../utils/deleteAllContent";
+import { SafeAreaView } from "react-native-safe-area-context";
 import ProfileHeader from "../components/ProfileHeader";
 import SortableGrid from "../components/SortableGrid";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useTheme } from "../theme";
 import { resolvePostAspectRatio } from "../types/aspectRatio";
-import type { ImageData, PostPhoto } from "../types/imageData";
-import { storeImage } from "../utils/imageStorage";
-import { migrateImageData } from "../utils/migrateImageData";
+import type { ImageData } from "../types/imageData";
+import clearCache from "../utils/clearCache";
+import deleteAllContent from "../utils/deleteAllContent";
+import { loadFeed, saveFeed } from "../utils/feedStorage";
+import { imagesDirectoryUri } from "../utils/imageStorage";
+import { pickAndStorePhotos } from "../utils/pickImages";
+import { createPost, insertPostAfterPinned } from "../utils/postEdits";
 import { getProfile } from "../utils/profileStorage";
 
-const getDirectoryContents = async () => {
+const logImagesDirectory = async () => {
   try {
-    const dirContents = await FileSystem.readDirectoryAsync(
-      FileSystem.documentDirectory + "images"
-    );
-    console.log(".../documents/images contents:", dirContents);
-    return dirContents;
+    const dir = imagesDirectoryUri();
+    if (!dir) {
+      console.log("no documentDirectory (web?)");
+      return;
+    }
+    const contents = await FileSystem.readDirectoryAsync(dir);
+    console.log("images directory contents:", contents);
   } catch (error) {
     console.error("error fetching directory contents", error);
   }
 };
 
 export default function Index() {
-  const colorScheme = useColorScheme();
+  const theme = useTheme();
   const router = useRouter();
   const tileWidth = Dimensions.get("window").width / 3;
-  const [aspectRatio, setAspectRatio] = useState(
-    resolvePostAspectRatio({})
-  );
+  const [aspectRatio, setAspectRatio] = useState(resolvePostAspectRatio({}));
   const tileHeight = tileWidth / aspectRatio;
   const [imageData, setImageData] = useState<ImageData[]>([]);
   const [scrollEnabled, setScrollEnabled] = useState(true);
@@ -53,16 +54,10 @@ export default function Index() {
 
   const loadImageData = useCallback(async () => {
     try {
-      const jsonValue = await AsyncStorage.getItem("imageData");
-      if (jsonValue != null) {
-        const data = await migrateImageData(JSON.parse(jsonValue));
-        setImageData(data);
-      } else {
-        setImageData([]);
-      }
-      hasLoadedRef.current = true;
+      setImageData(await loadFeed());
     } catch (error) {
       console.error(error);
+    } finally {
       hasLoadedRef.current = true;
     }
   }, []);
@@ -79,25 +74,39 @@ export default function Index() {
 
   useEffect(() => {
     if (!hasLoadedRef.current) return;
-
-    const setAsyncStorage = async () => {
-      try {
-        await AsyncStorage.setItem("imageData", JSON.stringify(imageData));
-      } catch (error) {
-        console.error(error);
-      }
-    };
-    setAsyncStorage();
+    saveFeed(imageData);
   }, [imageData]);
+
+  const onAddPost = async () => {
+    try {
+      const photos = await pickAndStorePhotos({
+        allowsMultipleSelection: true,
+      });
+      if (!photos) return;
+
+      const newPost = createPost(photos);
+      setImageData((prev) => insertPostAfterPinned(prev, newPost));
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const onClearAll = async () => {
+    await clearCache();
+    await deleteAllContent();
+    setImageData([]);
+  };
 
   return (
     <SafeAreaView
-      style={{
-        flex: 1,
-        backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-        borderWidth: developerMode ? 2 : 0,
-        borderColor: developerMode ? "red" : "transparent",
-      }}
+      style={[
+        styles.screen,
+        {
+          backgroundColor: theme.background,
+          borderWidth: developerMode ? 2 : 0,
+          borderColor: developerMode ? "red" : "transparent",
+        },
+      ]}
     >
       <ScrollView
         scrollEnabled={scrollEnabled}
@@ -123,125 +132,54 @@ export default function Index() {
           }}
         />
       </ScrollView>
+
       {developerMode && (
-        <View
-          style={{
-            height: 60,
-            backgroundColor: colorScheme === "light" ? "#ebebeb" : "#141414",
-            padding: 10,
-            display: "flex",
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-            paddingHorizontal: 20,
-          }}
-        >
-          <Button
-            onPress={async () => {
-              await clearCache();
-              await deleteAllContent();
-            }}
-            title="clr"
-          />
-          <Text
-            style={{
-              color: colorScheme === "light" ? "#666666" : "#aaaaaa",
-              fontSize: 12,
-              fontWeight: "600",
-            }}
-          >
+        <View style={[styles.devBar, { backgroundColor: theme.surface }]}>
+          <Button onPress={onClearAll} title="clr" />
+          <Text style={[styles.devVersion, { color: theme.muted }]}>
             v{appVersion}
           </Text>
-          <Button
-            onPress={async () => {
-              await getDirectoryContents();
-            }}
-            title="log"
-          />
+          <Button onPress={logImagesDirectory} title="log" />
         </View>
       )}
-      <View
-        style={{
-          backgroundColor: colorScheme === "light" ? "#ffffff" : "#000000",
-          boxShadow: "0 -1px 4px rgba(0, 0, 0, 0.05)",
-          display: "flex",
-          flexDirection: "row",
-          justifyContent: "flex-end",
-          paddingVertical: 10,
-          paddingHorizontal: 20,
-        }}
+
+      <TouchableOpacity
+        activeOpacity={0.8}
+        style={[styles.fab, { backgroundColor: theme.fabBackground }]}
+        onPress={onAddPost}
+        accessibilityLabel="Add post"
       >
-        <Icon
-          name="add"
-          size={32}
-          color={colorScheme === "light" ? "#000000" : "#ffffff"}
-          onPress={async () => {
-            try {
-              const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ["images"],
-                allowsMultipleSelection: true,
-              });
-
-              if (result.canceled || result.assets.length === 0) return;
-
-              const photos: PostPhoto[] = await Promise.all(
-                result.assets.map(async (asset) => {
-                  const id = Crypto.randomUUID();
-                  const filename = `${id}-${
-                    asset.fileName || asset.mimeType || ".jpg"
-                  }`;
-                  const newUri = FileSystem.documentDirectory
-                    ? `${FileSystem.documentDirectory}images/${filename}`
-                    : asset.uri;
-                  try {
-                    await storeImage(asset.uri, newUri);
-                  } catch (error) {
-                    console.error(error);
-                  }
-
-                  return FileSystem.documentDirectory
-                    ? { filename }
-                    : { filename, uri: newUri };
-                })
-              );
-
-              const newPost: ImageData = {
-                key: Crypto.randomUUID(),
-                photos,
-                caption: "",
-                pinned: false,
-                disabledDrag: false,
-                disabledReSorted: false,
-              };
-
-              const existingImageData = await AsyncStorage.getItem("imageData");
-              let combinedImageData = [newPost];
-
-              if (existingImageData) {
-                const parsedExistingImageData = await migrateImageData(
-                  JSON.parse(existingImageData)
-                );
-                const pinnedImages = parsedExistingImageData.filter(
-                  (i) => i.pinned
-                );
-                const unpinnedImages = parsedExistingImageData.filter(
-                  (i) => !i.pinned
-                );
-
-                combinedImageData = [
-                  ...pinnedImages,
-                  newPost,
-                  ...unpinnedImages,
-                ];
-              }
-
-              setImageData(combinedImageData);
-            } catch (error) {
-              console.error(error);
-            }
-          }}
-        />
-      </View>
+        <Icon name="add" size={32} color={theme.fabIcon} />
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  devBar: {
+    height: 60,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  devVersion: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  fab: {
+    position: "absolute",
+    right: 20,
+    bottom: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.2)",
+  },
+});
